@@ -1096,6 +1096,15 @@ where
                     ev.request_activation_token(id, sink);
                 }
             }
+            ExWlShellCustomAction::AcceptFileDrops => {
+                if let Some(id) = exshell_id {
+                    ev.accept_file_drops(id);
+                }
+            }
+            ExWlShellCustomAction::StartFileDrag { paths, ended } => match exshell_id {
+                Some(id) => ev.start_file_drag(id, paths, ended),
+                None => ended.deliver(exwlshellev::DragEnd::Cancelled),
+            },
             ExWlShellCustomAction::SetForeignParent(parent) => {
                 if let Some(id) = exshell_id {
                     ev.set_foreign_parent(id, parent);
@@ -1599,6 +1608,9 @@ fn abandon_action(action: ExWlShellCustomAction, export: ForeignHandleState) {
         ExWlShellCustomAction::ExportToplevel(sink) => sink.deliver(export),
         ExWlShellCustomAction::RequestActivationToken(sink) => {
             sink.deliver(exwlshellev::XdgActivationTokenV1State::NoSurface)
+        }
+        ExWlShellCustomAction::StartFileDrag { ended, .. } => {
+            ended.deliver(exwlshellev::DragEnd::Cancelled)
         }
         _ => {}
     }

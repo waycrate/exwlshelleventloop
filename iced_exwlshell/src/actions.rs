@@ -311,6 +311,13 @@ pub enum ExWlShellCustomAction {
     /// the token is only useful once passed to the client that should be
     /// focused.
     RequestActivationToken(ActivationTokenSink),
+    /// Accept files dropped on this surface; they arrive as `window::Event::FileDropped`.
+    AcceptFileDrops,
+    /// Start dragging files from this surface to other clients.
+    StartFileDrag {
+        paths: Vec<std::path::PathBuf>,
+        ended: exwlshellev::DragEndSink,
+    },
     NewPopUp {
         settings: IcedNewPopupSettings,
         id: IcedId,

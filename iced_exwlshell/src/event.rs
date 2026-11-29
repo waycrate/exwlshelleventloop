@@ -61,6 +61,15 @@ pub enum WindowEvent {
         pointer: WlPointer,
     },
     CursorLeft(WlPointer),
+    /// A drag and drop pointer moved over a surface that accepts file drops.
+    DragMoved {
+        x: f64,
+        y: f64,
+    },
+    /// The drag and drop pointer left the surface.
+    DragLeft,
+    /// A file was dropped on the surface.
+    FileDropped(std::path::PathBuf),
     MouseInput(IcedButtonState),
     Keyboard {
         state: IcedKeyState,
@@ -133,6 +142,16 @@ impl WindowEvent {
                 ..
             } => WindowEvent::CursorMoved { x, y, pointer },
             ExWlShellEvent::MouseLeave(pointer) => WindowEvent::CursorLeft(pointer),
+            ExWlShellEvent::DragEnter {
+                surface_x: x,
+                surface_y: y,
+            }
+            | ExWlShellEvent::DragMotion {
+                surface_x: x,
+                surface_y: y,
+            } => WindowEvent::DragMoved { x, y },
+            ExWlShellEvent::DragLeave => WindowEvent::DragLeft,
+            ExWlShellEvent::FileDropped(path) => WindowEvent::FileDropped(path),
             ExWlShellEvent::MouseButton { state, button, .. } => {
                 let btn = from_u32_to_icedmouse(button);
                 match state {

@@ -175,10 +175,11 @@ where
 
     pub fn update(&mut self, event: &WindowEvent, application: &Instance<P>) {
         match event {
-            WindowEvent::CursorLeft(_) => {
+            WindowEvent::CursorLeft(_) | WindowEvent::DragLeft => {
                 self.mouse_position = None;
             }
             WindowEvent::CursorMoved { x, y, .. }
+            | WindowEvent::DragMoved { x, y }
             | WindowEvent::CursorEnter { x, y, .. }
             | WindowEvent::TouchMotion { x, y, .. }
             | WindowEvent::TouchDown { x, y, .. }

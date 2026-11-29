@@ -25,6 +25,7 @@ use crate::utils::*;
 
 use std::fmt::Debug;
 use std::ops::Deref;
+use std::path::PathBuf;
 
 /// tell program what event happened during init
 ///
@@ -332,6 +333,16 @@ pub(crate) enum DispatchMessage {
         y: f64,
     },
     PointerGesture(PointerGesture),
+    DragEnter {
+        surface_x: f64,
+        surface_y: f64,
+    },
+    DragMotion {
+        surface_x: f64,
+        surface_y: f64,
+    },
+    DragLeave,
+    FileDropped(PathBuf),
 
     ModifiersChanged(ModifiersState),
     Focused(Id),
@@ -427,6 +438,16 @@ pub enum ExWlShellEvent {
     },
     /// A touchpad gesture on the surface.
     PointerGesture(PointerGesture),
+    DragEnter {
+        surface_x: f64,
+        surface_y: f64,
+    },
+    DragMotion {
+        surface_x: f64,
+        surface_y: f64,
+    },
+    DragLeave,
+    FileDropped(PathBuf),
     Focused(Id),
     Unfocus,
     /// Keyboard ModifiersChanged.
@@ -602,6 +623,22 @@ impl From<DispatchMessage> for ExWlShellEvent {
                 source,
             },
             DispatchMessage::PointerGesture(gesture) => ExWlShellEvent::PointerGesture(gesture),
+            DispatchMessage::DragEnter {
+                surface_x,
+                surface_y,
+            } => ExWlShellEvent::DragEnter {
+                surface_x,
+                surface_y,
+            },
+            DispatchMessage::DragMotion {
+                surface_x,
+                surface_y,
+            } => ExWlShellEvent::DragMotion {
+                surface_x,
+                surface_y,
+            },
+            DispatchMessage::DragLeave => ExWlShellEvent::DragLeave,
+            DispatchMessage::FileDropped(path) => ExWlShellEvent::FileDropped(path),
             DispatchMessage::Focused(id) => ExWlShellEvent::Focused(id),
             DispatchMessage::Unfocus => ExWlShellEvent::Unfocus,
             DispatchMessage::ModifiersChanged(modifier) => {
