@@ -313,9 +313,10 @@ pub enum ExWlShellCustomAction {
     RequestActivationToken(ActivationTokenSink),
     /// Accept files dropped on this surface; they arrive as `window::Event::FileDropped`.
     AcceptFileDrops,
-    /// Start dragging files from this surface to other clients.
+    /// Start dragging files from this surface to other clients, with `icon` under the pointer.
     StartFileDrag {
         paths: Vec<std::path::PathBuf>,
+        icon: Option<exwlshellev::DragIcon>,
         ended: exwlshellev::DragEndSink,
     },
     NewPopUp {

@@ -148,7 +148,7 @@ pub mod blur;
 mod builder;
 mod data_device;
 pub use builder::{ExWlEventLoopBuilder, ExWlEventLoopPreBuilder};
-pub use data_device::{DragAction, DragEnd, DragEndSink};
+pub use data_device::{DragAction, DragEnd, DragEndSink, DragIcon};
 pub mod dpi;
 mod events;
 pub mod foreign;

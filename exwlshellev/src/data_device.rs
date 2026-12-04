@@ -1,6 +1,7 @@
 use std::ffi::OsStr;
 use std::fmt::{Debug, Formatter};
 use std::io::{ErrorKind, Read, Write};
+use std::os::fd::AsFd;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -12,13 +13,14 @@ use sctk::data_device_manager::{
     data_source::{DataSourceHandler, DragSource},
 };
 use wayland_client::{
-    Connection, QueueHandle,
+    Connection, Proxy, QueueHandle,
     globals::GlobalList,
     protocol::{
-        wl_data_device::WlDataDevice, wl_data_device_manager::DndAction,
-        wl_data_source::WlDataSource, wl_seat::WlSeat, wl_surface::WlSurface,
+        wl_buffer::WlBuffer, wl_data_device::WlDataDevice, wl_data_device_manager::DndAction,
+        wl_data_source::WlDataSource, wl_seat::WlSeat, wl_shm::Format, wl_surface::WlSurface,
     },
 };
+use wayland_protocols::wp::viewporter::client::wp_viewport::WpViewport;
 
 use crate::events::{DispatchMessage, QueuedMessage};
 use crate::{ExWlEventLoop, ExWlGlobalShellState, ExWlShellHandler, id};
@@ -76,13 +78,73 @@ impl Debug for DragEndSink {
     }
 }
 
+/// The image shown under the pointer while files are dragged to other clients.
+///
+/// `rgba` holds `pixel_width * pixel_height` straight-alpha RGBA pixels. The image is shown
+/// at `logical_width` by `logical_height` surface units, with the pointer at
+/// (`hotspot_x`, `hotspot_y`) in those units.
+#[derive(Debug, Clone)]
+pub struct DragIcon {
+    pub rgba: Vec<u8>,
+    pub pixel_width: u32,
+    pub pixel_height: u32,
+    pub logical_width: u32,
+    pub logical_height: u32,
+    pub hotspot_x: i32,
+    pub hotspot_y: i32,
+}
+
+#[derive(Debug)]
+struct DragIconSurface {
+    surface: WlSurface,
+    buffer: WlBuffer,
+    viewport: Option<WpViewport>,
+}
+
+impl DragIconSurface {
+    fn destroy(self) {
+        if let Some(viewport) = self.viewport {
+            viewport.destroy();
+        }
+        self.surface.destroy();
+        self.buffer.destroy();
+    }
+}
+
+fn premultiplied_argb8888(rgba: &[u8]) -> Vec<u8> {
+    rgba.as_chunks::<4>()
+        .0
+        .iter()
+        .flat_map(|pixel| {
+            let alpha = u16::from(pixel[3]);
+            let premultiply = |channel: u8| ((u16::from(channel) * alpha + 127) / 255) as u8;
+            [
+                premultiply(pixel[2]),
+                premultiply(pixel[1]),
+                premultiply(pixel[0]),
+                pixel[3],
+            ]
+        })
+        .collect()
+}
+
 #[derive(Debug)]
 struct OutgoingFileDrag {
+    icon_surface: Option<DragIconSurface>,
     source: DragSource,
     paths: Vec<PathBuf>,
     uri_list: Vec<u8>,
     ended: DragEndSink,
     action: Option<DragAction>,
+}
+
+impl OutgoingFileDrag {
+    fn end(self, drag_end: DragEnd) {
+        if let Some(icon_surface) = self.icon_surface {
+            icon_surface.destroy();
+        }
+        self.ended.deliver(drag_end);
+    }
 }
 
 #[derive(Debug)]
@@ -187,7 +249,70 @@ impl<T: 'static> ExWlGlobalShellState<T> {
         shell.accepts_file_drops = true;
     }
 
-    pub fn start_file_drag(&mut self, id: id::Id, paths: Vec<PathBuf>, ended: DragEndSink) {
+    fn drag_icon_surface(&self, icon: &DragIcon) -> Option<DragIconSurface> {
+        let pixel_count = icon.pixel_width as usize * icon.pixel_height as usize;
+        if icon.rgba.len() != pixel_count * 4 || pixel_count == 0 {
+            log::error!(target: "exwlshellev", "drag icon has {} bytes for {}x{} pixels", icon.rgba.len(), icon.pixel_width, icon.pixel_height);
+            return None;
+        }
+        let argb = premultiplied_argb8888(&icon.rgba);
+        let mut pixel_file = match tempfile::tempfile() {
+            Ok(pixel_file) => pixel_file,
+            Err(error) => {
+                log::error!(target: "exwlshellev", "cannot create the drag icon buffer: {error}");
+                return None;
+            }
+        };
+        if let Err(error) = pixel_file.write_all(&argb) {
+            log::error!(target: "exwlshellev", "cannot write the drag icon buffer: {error}");
+            return None;
+        }
+        let queue_handle = &self.queue_handle;
+        let pool = self
+            .shm
+            .create_pool(pixel_file.as_fd(), argb.len() as i32, queue_handle, ());
+        let buffer = pool.create_buffer(
+            0,
+            icon.pixel_width as i32,
+            icon.pixel_height as i32,
+            icon.pixel_width as i32 * 4,
+            Format::Argb8888,
+            queue_handle,
+            (),
+        );
+        pool.destroy();
+        let surface = self.wl_compositor.create_surface(queue_handle, ());
+        let viewport = self.viewporter.as_ref().map(|viewporter| {
+            let viewport = viewporter.get_viewport(&surface, queue_handle, ());
+            viewport.set_destination(icon.logical_width as i32, icon.logical_height as i32);
+            viewport
+        });
+        if viewport.is_none() {
+            let buffer_scale = (icon.pixel_width / icon.logical_width.max(1)).max(1);
+            surface.set_buffer_scale(buffer_scale as i32);
+        }
+        if surface.version() >= 5 {
+            surface.attach(Some(&buffer), 0, 0);
+            surface.offset(-icon.hotspot_x, -icon.hotspot_y);
+        } else {
+            surface.attach(Some(&buffer), -icon.hotspot_x, -icon.hotspot_y);
+        }
+        surface.damage_buffer(0, 0, i32::MAX, i32::MAX);
+        surface.commit();
+        Some(DragIconSurface {
+            surface,
+            buffer,
+            viewport,
+        })
+    }
+
+    pub fn start_file_drag(
+        &mut self,
+        id: id::Id,
+        paths: Vec<PathBuf>,
+        icon: Option<DragIcon>,
+        ended: DragEndSink,
+    ) {
         let Some(surface) = self
             .shell_state(id)
             .map(|shell| shell.get_wlsurface().clone())
@@ -202,20 +327,32 @@ impl<T: 'static> ExWlGlobalShellState<T> {
             return;
         };
         let queue_handle = self.queue_handle.clone();
+        let icon_surface = icon.and_then(|icon| self.drag_icon_surface(&icon));
         let Some(data_device) = self.data_device.as_mut() else {
+            if let Some(icon_surface) = icon_surface {
+                icon_surface.destroy();
+            }
             ended.deliver(DragEnd::Cancelled);
             return;
         };
         if let Some(previous_drag) = data_device.outgoing_drag.take() {
-            previous_drag.ended.deliver(DragEnd::Cancelled);
+            previous_drag.end(DragEnd::Cancelled);
         }
         let source = data_device.manager.create_drag_and_drop_source(
             &queue_handle,
             [URI_LIST_MIME],
             DndAction::Copy | DndAction::Move,
         );
-        source.start_drag(&data_device.device, &surface, None, serial);
+        source.start_drag(
+            &data_device.device,
+            &surface,
+            icon_surface
+                .as_ref()
+                .map(|icon_surface| &icon_surface.surface),
+            serial,
+        );
         data_device.outgoing_drag = Some(OutgoingFileDrag {
+            icon_surface,
             source,
             uri_list: encode_uri_list(&paths),
             paths,
@@ -436,7 +573,7 @@ impl<T: 'static> DataSourceHandler for ExWlGlobalShellState<T> {
 
     fn cancelled(&mut self, _conn: &Connection, _qh: &QueueHandle<Self>, source: &WlDataSource) {
         if let Some(outgoing_drag) = self.take_outgoing_drag(source) {
-            outgoing_drag.ended.deliver(DragEnd::Cancelled);
+            outgoing_drag.end(DragEnd::Cancelled);
         }
     }
 
@@ -446,7 +583,7 @@ impl<T: 'static> DataSourceHandler for ExWlGlobalShellState<T> {
     fn dnd_finished(&mut self, _conn: &Connection, _qh: &QueueHandle<Self>, source: &WlDataSource) {
         if let Some(outgoing_drag) = self.take_outgoing_drag(source) {
             let action = outgoing_drag.action.unwrap_or(DragAction::Copy);
-            outgoing_drag.ended.deliver(DragEnd::Dropped(action));
+            outgoing_drag.end(DragEnd::Dropped(action));
         }
     }
 

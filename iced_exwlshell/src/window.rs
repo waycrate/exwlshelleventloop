@@ -1101,8 +1101,8 @@ where
                     ev.accept_file_drops(id);
                 }
             }
-            ExWlShellCustomAction::StartFileDrag { paths, ended } => match exshell_id {
-                Some(id) => ev.start_file_drag(id, paths, ended),
+            ExWlShellCustomAction::StartFileDrag { paths, icon, ended } => match exshell_id {
+                Some(id) => ev.start_file_drag(id, paths, icon, ended),
                 None => ended.deliver(exwlshellev::DragEnd::Cancelled),
             },
             ExWlShellCustomAction::SetForeignParent(parent) => {
