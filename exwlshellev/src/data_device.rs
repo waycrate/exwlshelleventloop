@@ -178,11 +178,18 @@ impl FileDataDevice {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OfferReadPurpose {
+    Hover,
+    Drop,
+}
+
 #[derive(Debug)]
 pub(crate) struct PendingDropRead {
     pipe: ReadPipe,
     offer: DragOffer,
     target: id::Id,
+    purpose: OfferReadPurpose,
 }
 
 impl PendingDropRead {
@@ -194,6 +201,7 @@ impl PendingDropRead {
             pipe,
             offer,
             target,
+            purpose,
         } = self;
         let unregistered_offer = offer.clone();
         let mut received = Vec::new();
@@ -201,13 +209,25 @@ impl PendingDropRead {
             let mut chunk = [0u8; 4096];
             match (&**pipe_file).read(&mut chunk) {
                 Ok(0) => {
-                    finish_offer(&offer);
-                    event_loop
-                        .state
-                        .messages
-                        .extend(decode_uri_list(&received).into_iter().map(|path| {
-                            QueuedMessage::Targeted(target, DispatchMessage::FileDropped(path))
-                        }));
+                    let paths = decode_uri_list(&received);
+                    let messages = match purpose {
+                        OfferReadPurpose::Hover => paths
+                            .into_iter()
+                            .map(DispatchMessage::FileHovered)
+                            .collect::<Vec<_>>(),
+                        OfferReadPurpose::Drop => {
+                            finish_offer(&offer);
+                            paths
+                                .into_iter()
+                                .map(DispatchMessage::FileDropped)
+                                .collect()
+                        }
+                    };
+                    event_loop.state.messages.extend(
+                        messages
+                            .into_iter()
+                            .map(|message| QueuedMessage::Targeted(target, message)),
+                    );
                     PostAction::Remove
                 }
                 Ok(count) => {
@@ -220,15 +240,19 @@ impl PendingDropRead {
                     PostAction::Continue
                 }
                 Err(error) => {
-                    log::error!(target: "exwlshellev", "cannot read dropped files: {error}");
-                    offer.destroy();
+                    log::error!(target: "exwlshellev", "cannot read dragged files: {error}");
+                    if purpose == OfferReadPurpose::Drop {
+                        offer.destroy();
+                    }
                     PostAction::Remove
                 }
             }
         });
         if let Err(error) = registration {
-            log::error!(target: "exwlshellev", "cannot watch dropped files: {}", error.error);
-            unregistered_offer.destroy();
+            log::error!(target: "exwlshellev", "cannot watch dragged files: {}", error.error);
+            if purpose == OfferReadPurpose::Drop {
+                unregistered_offer.destroy();
+            }
         }
     }
 }
@@ -395,6 +419,35 @@ impl<T: 'static> ExWlGlobalShellState<T> {
         accepted_target
     }
 
+    fn read_hovered_files(&mut self, target: id::Id) {
+        let Some(data_device) = self.data_device.as_ref() else {
+            return;
+        };
+        if let Some(outgoing_drag) = data_device.outgoing_drag.as_ref() {
+            let own_paths = outgoing_drag.paths.clone();
+            self.messages.extend(
+                own_paths.into_iter().map(|path| {
+                    QueuedMessage::Targeted(target, DispatchMessage::FileHovered(path))
+                }),
+            );
+            return;
+        }
+        let Some(offer) = data_device.device.data().drag_offer() else {
+            return;
+        };
+        match offer.receive(URI_LIST_MIME.to_string()) {
+            Ok(pipe) => self.pending_drop_reads.push(PendingDropRead {
+                pipe,
+                offer,
+                target,
+                purpose: OfferReadPurpose::Hover,
+            }),
+            Err(error) => {
+                log::error!(target: "exwlshellev", "cannot receive hovering files: {error}");
+            }
+        }
+    }
+
     fn take_outgoing_drag(&mut self, source: &WlDataSource) -> Option<OutgoingFileDrag> {
         let data_device = self.data_device.as_mut()?;
         if data_device
@@ -420,15 +473,17 @@ impl<T: 'static> DataDeviceHandler for ExWlGlobalShellState<T> {
         wl_surface: &WlSurface,
     ) {
         let target = self.file_drop_target(wl_surface);
-        if let Some(target) = self.answer_drag_offer(target) {
-            self.messages.push(QueuedMessage::Targeted(
-                target,
-                DispatchMessage::DragEnter {
-                    surface_x: x,
-                    surface_y: y,
-                },
-            ));
-        }
+        let Some(target) = self.answer_drag_offer(target) else {
+            return;
+        };
+        self.read_hovered_files(target);
+        self.messages.push(QueuedMessage::Targeted(
+            target,
+            DispatchMessage::DragEnter {
+                surface_x: x,
+                surface_y: y,
+            },
+        ));
     }
 
     fn leave(&mut self, _conn: &Connection, _qh: &QueueHandle<Self>, _data_device: &WlDataDevice) {
@@ -436,8 +491,10 @@ impl<T: 'static> DataDeviceHandler for ExWlGlobalShellState<T> {
             return;
         };
         if let Some(target) = data_device.hovered_drop_target.take() {
-            self.messages
-                .push(QueuedMessage::Targeted(target, DispatchMessage::DragLeave));
+            self.messages.extend([
+                QueuedMessage::Targeted(target, DispatchMessage::DragLeave),
+                QueuedMessage::Targeted(target, DispatchMessage::FilesHoveredLeft),
+            ]);
         }
     }
 
@@ -506,6 +563,7 @@ impl<T: 'static> DataDeviceHandler for ExWlGlobalShellState<T> {
                 pipe,
                 offer,
                 target,
+                purpose: OfferReadPurpose::Drop,
             }),
             Err(error) => {
                 log::error!(target: "exwlshellev", "cannot receive dropped files: {error}");

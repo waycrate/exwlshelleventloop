@@ -35,6 +35,12 @@ pub fn window_event(
         ExWlShellEvent::CursorLeft(_) | ExWlShellEvent::DragLeft => {
             Some(IcedEvent::Mouse(mouse::Event::CursorLeft))
         }
+        ExWlShellEvent::FileHovered(path) => Some(IcedEvent::Window(
+            iced_core::window::Event::FileHovered(path),
+        )),
+        ExWlShellEvent::FilesHoveredLeft => Some(IcedEvent::Window(
+            iced_core::window::Event::FilesHoveredLeft,
+        )),
         ExWlShellEvent::FileDropped(path) => Some(IcedEvent::Window(
             iced_core::window::Event::FileDropped(path),
         )),

@@ -68,6 +68,10 @@ pub enum WindowEvent {
     },
     /// The drag and drop pointer left the surface.
     DragLeft,
+    /// A drag carrying this file hovers the surface.
+    FileHovered(std::path::PathBuf),
+    /// The drag whose files were hovering the surface left it without a drop.
+    FilesHoveredLeft,
     /// A file was dropped on the surface.
     FileDropped(std::path::PathBuf),
     MouseInput(IcedButtonState),
@@ -151,6 +155,8 @@ impl WindowEvent {
                 surface_y: y,
             } => WindowEvent::DragMoved { x, y },
             ExWlShellEvent::DragLeave => WindowEvent::DragLeft,
+            ExWlShellEvent::FileHovered(path) => WindowEvent::FileHovered(path),
+            ExWlShellEvent::FilesHoveredLeft => WindowEvent::FilesHoveredLeft,
             ExWlShellEvent::FileDropped(path) => WindowEvent::FileDropped(path),
             ExWlShellEvent::MouseButton { state, button, .. } => {
                 let btn = from_u32_to_icedmouse(button);
