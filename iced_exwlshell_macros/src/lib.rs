@@ -41,6 +41,8 @@ pub fn to_exwlshell_message(
             SetInputRegion{ id: iced_exwlshell::reexport::IcedId, callback: iced_exwlshell::actions::RegionActionCB },
             /// Action, request a XdgActivation token
             RequestActivationToken{ id: iced_exwlshell::reexport::IcedId, sink: iced_exwlshell::reexport::ActivationTokenSink },
+            AcceptFileDrops{ id: iced_exwlshell::reexport::IcedId },
+            StartFileDrag{ id: iced_exwlshell::reexport::IcedId, paths: Vec<std::path::PathBuf>, icon: Option<iced_exwlshell::reexport::DragIcon>, ended: iced_exwlshell::reexport::DragEndSink },
             /// Action, layer change
             LayerChange{id: iced_exwlshell::reexport::IcedId, layer:iced_exwlshell::reexport::Layer},
             /// Action, margin change Margin: top, left, bottom, right
@@ -129,6 +131,8 @@ pub fn to_exwlshell_message(
                     match self {
                         Self::SetInputRegion{ id, callback } => Ok(ExWlShellCustomActionWithId::new(Some(id), ExWlShellCustomAction::SetInputRegion(callback))),
                         Self::RequestActivationToken{ id, sink } => Ok(ExWlShellCustomActionWithId::new(Some(id), ExWlShellCustomAction::RequestActivationToken(sink))),
+                        Self::AcceptFileDrops{ id } => Ok(ExWlShellCustomActionWithId::new(Some(id), ExWlShellCustomAction::AcceptFileDrops)),
+                        Self::StartFileDrag{ id, paths, icon, ended } => Ok(ExWlShellCustomActionWithId::new(Some(id), ExWlShellCustomAction::StartFileDrag { paths, icon, ended })),
                         Self::LayoutChange { id, anchor, size } => Ok(ExWlShellCustomActionWithId::new(Some(id), ExWlShellCustomAction::LayoutChange { anchor, size })),
                         Self::LayerChange { id, layer } => Ok(ExWlShellCustomActionWithId::new(Some(id), ExWlShellCustomAction::LayerChange(layer))),
                         Self::MarginChange { id, margin } => Ok(ExWlShellCustomActionWithId::new(Some(id), ExWlShellCustomAction::MarginChange(margin))),
@@ -259,6 +263,8 @@ pub fn to_layer_message(attr: TokenStream2, input: TokenStream2) -> manyhow::Res
                 SetInputRegion{ id: iced_exwlshell::reexport::IcedId, callback: iced_exwlshell::actions::RegionActionCB },
                 /// Action, request a XdgActivation token
                 RequestActivationToken{ id: iced_exwlshell::reexport::IcedId, sink: iced_exwlshell::reexport::ActivationTokenSink },
+                AcceptFileDrops{ id: iced_exwlshell::reexport::IcedId },
+                StartFileDrag{ id: iced_exwlshell::reexport::IcedId, paths: Vec<std::path::PathBuf>, icon: Option<iced_exwlshell::reexport::DragIcon>, ended: iced_exwlshell::reexport::DragEndSink },
                 LayerChange{id: iced_exwlshell::reexport::IcedId, layer:iced_exwlshell::reexport::Layer},
                 /// Margin: top, left, bottom, right
                 MarginChange{id: iced_exwlshell::reexport::IcedId, margin: iced_exwlshell::reexport::Margin},
@@ -331,6 +337,8 @@ pub fn to_layer_message(attr: TokenStream2, input: TokenStream2) -> manyhow::Res
                         match self {
                             Self::SetInputRegion{ id, callback } => Ok(ExWlShellCustomActionWithId::new(Some(id), ExWlShellCustomAction::SetInputRegion(callback))),
                             Self::RequestActivationToken{ id, sink } => Ok(ExWlShellCustomActionWithId::new(Some(id), ExWlShellCustomAction::RequestActivationToken(sink))),
+                            Self::AcceptFileDrops{ id } => Ok(ExWlShellCustomActionWithId::new(Some(id), ExWlShellCustomAction::AcceptFileDrops)),
+                            Self::StartFileDrag{ id, paths, icon, ended } => Ok(ExWlShellCustomActionWithId::new(Some(id), ExWlShellCustomAction::StartFileDrag { paths, icon, ended })),
                             Self::LayoutChange { id, anchor, size } => Ok(ExWlShellCustomActionWithId::new(Some(id), ExWlShellCustomAction::LayoutChange{ anchor, size })),
                             Self::LayerChange { id, layer } => Ok(ExWlShellCustomActionWithId::new(Some(id), ExWlShellCustomAction::LayerChange(layer))),
                             Self::MarginChange { id, margin } => Ok(ExWlShellCustomActionWithId::new(Some(id), ExWlShellCustomAction::MarginChange(margin))),
@@ -366,6 +374,8 @@ pub fn to_layer_message(attr: TokenStream2, input: TokenStream2) -> manyhow::Res
                 SetInputRegion(iced_exwlshell::actions::RegionActionCB),
                 /// Action, request a XdgActivation token
                 RequestActivationToken(iced_exwlshell::reexport::ActivationTokenSink),
+                AcceptFileDrops,
+                StartFileDrag{ paths: Vec<std::path::PathBuf>, icon: Option<iced_exwlshell::reexport::DragIcon>, ended: iced_exwlshell::reexport::DragEndSink },
                 LayerChange(iced_exwlshell::reexport::Layer),
                 /// Margin: top, right, bottom, left
                 MarginChange(iced_exwlshell::reexport::Margin),
@@ -387,6 +397,8 @@ pub fn to_layer_message(attr: TokenStream2, input: TokenStream2) -> manyhow::Res
                         match self {
                             Self::SetInputRegion(callback) => Ok(ExWlShellCustomActionWithId::new(None, ExWlShellCustomAction::SetInputRegion(callback))),
                             Self::RequestActivationToken(sink) => Ok(ExWlShellCustomActionWithId::new(None, ExWlShellCustomAction::RequestActivationToken(sink))),
+                            Self::AcceptFileDrops => Ok(ExWlShellCustomActionWithId::new(None, ExWlShellCustomAction::AcceptFileDrops)),
+                            Self::StartFileDrag{ paths, icon, ended } => Ok(ExWlShellCustomActionWithId::new(None, ExWlShellCustomAction::StartFileDrag { paths, icon, ended })),
                             Self::LayoutChange { anchor, size } => Ok(ExWlShellCustomActionWithId::new(None, ExWlShellCustomAction::LayoutChange { anchor, size })),
                             Self::LayerChange(layer) => Ok(ExWlShellCustomActionWithId::new(None, ExWlShellCustomAction::LayerChange(layer))),
 

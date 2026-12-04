@@ -146,7 +146,9 @@ pub use waycrate_xkbkeycode::keyboard;
 pub use waycrate_xkbkeycode::xkb_keyboard;
 pub mod blur;
 mod builder;
+mod data_device;
 pub use builder::{ExWlEventLoopBuilder, ExWlEventLoopPreBuilder};
+pub use data_device::{DragAction, DragEnd, DragEndSink, DragIcon};
 pub mod dpi;
 mod events;
 pub mod foreign;
@@ -535,6 +537,7 @@ impl<T> ExWlShellStateBuilder<T> {
                 request_flag: Default::default(),
                 present_available_state: Default::default(),
                 frame_callback: None,
+                accepts_file_drops: false,
             },
         }
     }
@@ -672,6 +675,7 @@ pub struct ExWlShellState<T> {
     request_flag: WindowStateUnitRequestFlag,
     present_available_state: PresentAvailableState,
     frame_callback: Option<WlCallback>,
+    accepts_file_drops: bool,
 }
 
 /// wayland-rs sends nothing on drop.
@@ -1355,6 +1359,8 @@ pub struct ExWlGlobalShellState<T = ()> {
     seat_state: SeatState,
     seats: HashMap<ObjectId, SeatStorage>,
     seat_back: Option<WlSeat>,
+    data_device: Option<data_device::FileDataDevice>,
+    pending_drop_reads: Vec<data_device::PendingDropRead>,
 
     virtual_keyboard: Option<ZwpVirtualKeyboardV1>,
 
@@ -2018,7 +2024,9 @@ impl<T: 'static> ExWlGlobalShellState<T> {
             .ok();
         let shm = globals.bind::<WlShm, _, _>(&qh, 1..=1, ())?;
         let shm = shm;
-        let seat_back = Some(globals.bind::<WlSeat, _, _>(&qh, 1..=1, ())?);
+        let seat_back = globals.bind::<WlSeat, _, _>(&qh, 1..=1, ())?;
+        let data_device = data_device::FileDataDevice::bind(&globals, &qh, &seat_back);
+        let seat_back = Some(seat_back);
 
         let wmbase = globals.bind::<XdgWmBase, _, _>(&qh, 2..=6, ())?;
 
@@ -2092,6 +2100,8 @@ impl<T: 'static> ExWlGlobalShellState<T> {
                 seat_state,
                 seats,
                 seat_back,
+                data_device,
+                pending_drop_reads: Vec::new(),
 
                 default_namespace,
                 keyboard_interactivity,
@@ -3586,6 +3596,9 @@ impl<T: 'static, W: ExWlShellHandler<T>> ExWlEventLoop<T, W> {
                 self.looph.remove(*token);
             }
             self.state.to_remove_tokens.clear();
+            for pending_read in std::mem::take(&mut self.state.pending_drop_reads) {
+                pending_read.register(&self.looph);
+            }
             if let Some(VirtualKeyRelease { delay, time, key }) =
                 self.state.to_be_released_key.take()
             {
