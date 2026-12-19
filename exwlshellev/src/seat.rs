@@ -353,7 +353,7 @@ impl<T> Dispatch<wl_keyboard::WlKeyboard, ()> for ExWlGlobalShellState<T> {
                     return;
                 };
                 let pressed_state = match keystate {
-                    WEnum::Value(KeyState::Pressed) => ElementState::Pressed,
+                    WEnum::Value(KeyState::Pressed | KeyState::Repeated) => ElementState::Pressed,
                     WEnum::Value(KeyState::Released) => ElementState::Released,
                     _ => {
                         return;
@@ -375,7 +375,11 @@ impl<T> Dispatch<wl_keyboard::WlKeyboard, ()> for ExWlGlobalShellState<T> {
                     return;
                 };
                 if let Some(mut key_context) = keyboard_state.xkb_context.key_context() {
-                    let event = key_context.process_key_event(key, pressed_state, false);
+                    let event = key_context.process_key_event(
+                        key,
+                        pressed_state,
+                        keystate == WEnum::Value(KeyState::Repeated),
+                    );
                     let event = DispatchMessage::KeyboardInput {
                         event,
                         is_synthetic: false,

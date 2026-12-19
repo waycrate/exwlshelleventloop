@@ -3641,7 +3641,7 @@ impl<T: 'static, W: ExWlShellHandler<T>> ExWlEventLoop<T, W> {
                                 let event = key_context.process_key_event(
                                     repeat_keycode,
                                     pressed_state,
-                                    false,
+                                    true,
                                 );
                                 let event = DispatchMessage::KeyboardInput {
                                     event,
